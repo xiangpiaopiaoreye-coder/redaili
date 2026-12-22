@@ -1,0 +1,15 @@
+# Example snippet for %APPDATA%\io.github.clash-verge-rev.clash-verge-rev\profiles.yaml
+# Do NOT copy this file over your real profiles.yaml — it only shows the local-profile entry.
+# Remote entries contain subscription URLs/tokens, so keep the real file private.
+#
+# Option A (GUI): 订阅 -> 新建/导入本地文件 -> 选择 generated/smart-profile.yaml。
+# Option B (manual): copy generated/smart-profile.yaml to profiles/RxSmart.yaml and use:
+#
+# current: RxSmart
+# items:
+# - uid: RxSmart
+#   type: local
+#   name: smart-pool (generated)
+#   file: RxSmart.yaml
+#   desc: merged free pool + throughput-ranked fallback + GEOSITE routing
+#   updated: null

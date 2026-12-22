@@ -1,0 +1,8 @@
+# Copy this to sources.txt (git-ignored) and list your Clash-format YAML subscriptions,
+# one per line. Lines starting with # are ignored.
+#
+# Public example source used for the initial 4278-node pool:
+https://cdn.jsdelivr.net/gh/passionsu-su/free-nodes@main/clashmi/clashmi.yaml
+#
+# Add more sources (barabama / ermaozi / ruk1ng / topsub style lists) as needed.
+# Do not commit sources.txt: subscription URLs often embed your private token.

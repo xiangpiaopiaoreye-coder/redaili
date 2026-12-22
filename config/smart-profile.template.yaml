@@ -1,0 +1,98 @@
+# clash-smart-pool profile TEMPLATE (no real nodes; EXAMPLE node only)
+# Generate a real one with: python scripts/rank_pool.py --pool generated/pool.yaml --out generated/smart-profile.yaml
+# Do NOT commit generated profiles: they contain node credentials.
+mode: rule
+mixed-port: 7897
+allow-lan: false
+log-level: info
+ipv6: true
+unified-delay: true
+tcp-concurrent: true
+proxies:
+- name: EXAMPLE-NODE-127.0.0.1
+  type: socks5
+  server: 127.0.0.1
+  port: 1080
+proxy-groups:
+- name: AUTO
+  type: fallback
+  proxies:
+  - EXAMPLE-NODE-127.0.0.1
+  url: https://chatgpt.com/robots.txt
+  interval: 120
+  timeout: 3000
+  lazy: false
+  expected-status: '200'
+- name: AUTO-GPT
+  type: fallback
+  proxies:
+  - EXAMPLE-NODE-127.0.0.1
+  url: https://chatgpt.com/robots.txt
+  interval: 120
+  timeout: 3000
+  lazy: false
+  expected-status: '200'
+- name: PROXY
+  type: select
+  proxies:
+  - AUTO
+  - AUTO-GPT
+  - TEST
+  - DIRECT
+- name: TEST
+  type: select
+  proxies:
+  - EXAMPLE-NODE-127.0.0.1
+rules:
+- IP-CIDR,127.0.0.0/8,DIRECT,no-resolve
+- IP-CIDR,10.0.0.0/8,DIRECT,no-resolve
+- IP-CIDR,172.16.0.0/12,DIRECT,no-resolve
+- IP-CIDR,192.168.0.0/16,DIRECT,no-resolve
+- IP-CIDR,100.64.0.0/10,DIRECT,no-resolve
+- DOMAIN-SUFFIX,local,DIRECT
+- DOMAIN-SUFFIX,localhost,DIRECT
+- DOMAIN-SUFFIX,proof.ovh.net,TEST
+- DOMAIN-SUFFIX,ipify.org,TEST
+- DOMAIN-SUFFIX,chatgpt.com,AUTO-GPT
+- DOMAIN-SUFFIX,openai.com,AUTO-GPT
+- DOMAIN-SUFFIX,oaistatic.com,AUTO-GPT
+- DOMAIN-SUFFIX,oaiusercontent.com,AUTO-GPT
+- DOMAIN-SUFFIX,chat.com,AUTO-GPT
+- DOMAIN-SUFFIX,sora.com,AUTO-GPT
+- DOMAIN-SUFFIX,x.com,AUTO
+- DOMAIN-SUFFIX,twitter.com,AUTO
+- DOMAIN-SUFFIX,twimg.com,AUTO
+- DOMAIN-SUFFIX,t.co,AUTO
+- DOMAIN-SUFFIX,twitter.co,AUTO
+- DOMAIN-SUFFIX,twttr.com,AUTO
+- DOMAIN-SUFFIX,x.ai,AUTO
+- DOMAIN-SUFFIX,youtube.com,AUTO
+- DOMAIN-SUFFIX,youtu.be,AUTO
+- DOMAIN-SUFFIX,youtube-nocookie.com,AUTO
+- DOMAIN-SUFFIX,googlevideo.com,AUTO
+- DOMAIN-SUFFIX,ytimg.com,AUTO
+- DOMAIN-SUFFIX,ggpht.com,AUTO
+- DOMAIN-SUFFIX,google.com,AUTO
+- DOMAIN-SUFFIX,googleapis.com,AUTO
+- DOMAIN-SUFFIX,gstatic.com,AUTO
+- DOMAIN-SUFFIX,googleusercontent.com,AUTO
+- DOMAIN-SUFFIX,goo.gl,AUTO
+- DOMAIN-SUFFIX,github.com,AUTO
+- DOMAIN-SUFFIX,githubusercontent.com,AUTO
+- DOMAIN-SUFFIX,githubassets.com,AUTO
+- DOMAIN-SUFFIX,github.io,AUTO
+- DOMAIN-SUFFIX,github.dev,AUTO
+- DOMAIN-SUFFIX,ghcr.io,AUTO
+- GEOSITE,OPENAI,AUTO-GPT
+- GEOSITE,GOOGLE,AUTO
+- GEOSITE,YOUTUBE,AUTO
+- GEOSITE,GITHUB,AUTO
+- GEOSITE,TWITTER,AUTO
+- GEOSITE,TELEGRAM,AUTO
+- GEOSITE,DISCORD,AUTO
+- GEOSITE,REDDIT,AUTO
+- GEOSITE,CLOUDFLARE,AUTO
+- GEOSITE,CATEGORY-DEV,AUTO
+- GEOSITE,cn,DIRECT
+- GEOIP,CN,DIRECT
+- MATCH,PROXY

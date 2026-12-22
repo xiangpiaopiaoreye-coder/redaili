@@ -1,0 +1,17 @@
+# Generated data and anything that can contain node credentials / subscription URLs
+generated/
+sources.txt
+RxSmart.yaml
+smart-profile.yaml
+clash-verge.yaml
+profiles.yaml
+*-report.json
+clash-verge*.bak-*
+*.bak-*
+*.log
+__pycache__/
+*.pyc
+.venv/
+venv/
+.DS_Store
+Thumbs.db

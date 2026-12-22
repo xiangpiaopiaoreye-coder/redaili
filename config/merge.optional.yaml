@@ -1,0 +1,28 @@
+# Optional top-level tuning for the generated profile (not applied by default).
+# Merge this into your profile (or a Clash Verge Merge profile) only if you want it.
+tcp-concurrent: true
+unified-delay: true
+# DNS is deliberately conservative: plain domestic resolvers for normal queries,
+# DoT fallback, and a separate resolver for proxy-node hostnames so node domains
+# never wait on the proxy chain (no chicken-and-egg).
+# In system-proxy mode the OS still owns application DNS; this block mainly helps
+# mihomo's own rule resolution (GEOIP/domain) and node hostname lookups.
+dns:
+  enable: true
+  ipv6: false
+  enhanced-mode: redir-host
+  default-nameserver:
+    - 223.5.5.5
+    - 119.29.29.29
+  nameserver:
+    - 223.5.5.5
+    - 119.29.29.29
+  proxy-server-nameserver:
+    - 223.5.5.5
+    - 119.29.29.29
+  fallback:
+    - tls://1.1.1.1
+    - tls://8.8.4.4
+  fallback-filter:
+    geoip: true
+    geoip-code: CN
