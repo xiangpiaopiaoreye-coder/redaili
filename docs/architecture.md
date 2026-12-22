@@ -1,4 +1,4 @@
-# 架构与设计说明（clash-smart-pool）
+# 架构与设计说明（redaili · 熱代理）
 
 ## 1. 分层
 

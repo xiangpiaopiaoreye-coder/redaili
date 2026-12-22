@@ -1,4 +1,4 @@
-// Clash Verge global extension script — clash-smart-pool (2026-12-22)
+// Clash Verge global extension script — redaili (2026-12-22)
 // Purpose: keep the node order authored by rank_pool.py for AUTO / AUTO-GPT
 // (fallback), prepend LAN/direct rules, expose DIRECT as an emergency PROXY
 // choice, and turn on tcp-concurrent. Designed for config/smart-profile.template.yaml

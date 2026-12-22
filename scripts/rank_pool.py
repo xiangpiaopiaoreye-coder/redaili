@@ -336,7 +336,7 @@ def main() -> int:
     }
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text("# clash-smart-pool generated profile (contains node credentials; do not commit)\n"
+    out.write_text("# redaili generated profile (contains node credentials; do not commit)\n"
                    + yaml.safe_dump(profile, allow_unicode=True, sort_keys=False), encoding="utf-8", newline="\n")
     log(f"profile written: {out} (proxies {len(proxies)}, AUTO/AUTO-GPT {len(auto)}, TEST {len(names)})")
     log(f"AUTO order top3: {auto[:3]}")

@@ -1,4 +1,6 @@
-# clash-smart-pool
+# redaili · 熱代理
+
+> 中文名：**熱代理** · GitHub 仓名：**redaili**（原 github-up-good，旧链接自动跳转）
 
 **Clash Verge Rev 的免费节点智能路由框架**：多源订阅去重 → 实测吞吐与出口质量排名 → 有序 fallback 组 → 按域名/GEOSITE 自动分流。
 
@@ -127,8 +129,8 @@
 ### A. 从订阅源重新生成（推荐）
 
 ```powershell
-git clone https://github.com/xiangpiaopiaoreye-coder/github-up-good.git
-cd github-up-good
+git clone https://github.com/xiangpiaopiaoreye-coder/redaili.git
+cd redaili
 python -m pip install pyyaml
 
 # 1) 把公开源或你的订阅写进 sources.txt（每行一个，支持 # 注释；此文件被 git 忽略）

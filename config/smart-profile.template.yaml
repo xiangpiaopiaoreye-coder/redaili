@@ -1,4 +1,4 @@
-# clash-smart-pool profile TEMPLATE (no real nodes; EXAMPLE node only)
+# redaili profile TEMPLATE (no real nodes; EXAMPLE node only)
 # Generate a real one with: python scripts/rank_pool.py --pool generated/pool.yaml --out generated/smart-profile.yaml
 # Do NOT commit generated profiles: they contain node credentials.
 mode: rule
