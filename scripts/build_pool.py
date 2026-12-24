@@ -17,6 +17,7 @@ import hashlib
 import json
 import sys
 import time
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -46,6 +47,21 @@ def read_source(source: str, timeout: int) -> str:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             return resp.read().decode("utf-8", "replace")
     return Path(source).read_text(encoding="utf-8", errors="replace")
+
+
+def source_label(source: str) -> str:
+    if source.startswith(("http://", "https://")):
+        try:
+            parsed = urllib.parse.urlsplit(source)
+            host = parsed.hostname or "unknown-host"
+        except ValueError:
+            return "remote-source"
+        try:
+            port = f":{parsed.port}" if parsed.port is not None else ""
+        except ValueError:
+            port = ""
+        return f"{parsed.scheme}://{host}{port}"
+    return Path(source).name
 
 
 def read_sources(args) -> list[str]:
@@ -93,14 +109,12 @@ def main() -> int:
     type_counter = collections.Counter()
 
     for idx, source in enumerate(sources, 1):
-        label = source if source.startswith(("http://", "https://")) else Path(source).name
-        # Do not print query strings/tokens from URLs.
-        shown = label.split("?")[0]
+        shown = source_label(source)
         st = {"idx": idx, "source": shown, "fetched": 0, "kept": 0, "duplicate": 0, "skipped": 0}
         try:
             text = read_source(source, args.timeout)
         except Exception as exc:  # noqa: BLE001
-            log(f"[source {idx}] {shown}: fetch failed: {exc.__class__.__name__}: {exc}")
+            log(f"[source {idx}] {shown}: fetch failed: {exc.__class__.__name__}")
             st["error"] = f"{exc.__class__.__name__}"
             report.append(st)
             continue
