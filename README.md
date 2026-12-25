@@ -12,18 +12,21 @@
 
 ```
  多个 Clash YAML 订阅源
-        │  scripts/build_pool.py   (抓取 · 解析 · 指纹去重 · 未知名去重)
+        │  scripts/build_pool.py   (并发抓取 · 重试 · 过滤信息节点/不支持协议 · 指纹去重 · 同名加后缀)
         ▼
  generated/pool.yaml   ── 全部候选节点（含凭据，git 忽略）
         │  scripts/rank_pool.py   (临时 mihomo 实例，独立端口，不碰生产)
-        │    ① gstatic 204 延迟预筛
-        │    ② chatgpt.com/robots.txt 必须 HTTP 200
-        │    ③ speed.cloudflare.com 1MB 吞吐（备用 cachefly）
-        │    ④ api.ipify.org + ip-api.com 出口质量 clean/hosting/proxy
-        │    ⑤ 分数 = KB/s × 权重 (1.0 / 0.75 / 0.55)
+        │    ① 逐节点并发 gstatic 204 延迟预筛（全池，48 worker）
+        │    ② 候选选择：上次排名靠前的 1/3 + 最快的一半 + 固定种子随机采样补满
+        │    ③ chatgpt.com/robots.txt 必须 HTTP 200
+        │    ④ speed.cloudflare.com 1MB 吞吐（备用 cachefly），--speed-repeats 取最差
+        │    ⑤ api.ipify.org + ip-api.com 出口质量 clean/hosting/proxy
+        │    ⑥ 分数 = KB/s × 权重 (1.0 / 0.75 / 0.55)
+        │    ⑦ AUTO 取前 N，每个出口 IP 最多 2 个（--per-ip），不足按分数补
         ▼
- generated/smart-profile.yaml  ── AUTO / AUTO-GPT 43 个有序候选 + TEST 全池 + 规则
-        │  导入 Clash Verge Rev（本地 profile）
+ generated/smart-profile.yaml  ── AUTO / AUTO-GPT 有序候选 + TEST 全池 + 规则
+        │  scripts/apply_profile.py（备份旧 RxSmart.yaml → 原子替换 → 命名管道重载 → verify.ps1）
+        │  或 scripts/refresh.py 一条命令串起 build → rank → apply → verify
         ▼
  Clash Verge Rev（壳：系统代理、开机自启、UI）
         │
@@ -48,9 +51,14 @@
 | `config/smart-profile.template.yaml` | 无真实节点的完整模板：4 个组 + 52 条规则 + 一个 `127.0.0.1:1080` 的示例节点，用于照抄或校验语法。 |
 | `config/merge.optional.yaml` | 可选的顶层优化：`tcp-concurrent`、`unified-delay`、保守 DNS（默认不启用）。 |
 | `config/profiles.example.yaml` | Clash Verge `profiles.yaml` 本地 profile 条目样例（不含订阅）。 |
-| `scripts/build_pool.py` | 多源抓取、解析、去重、统计。指纹 = 除 `name` 外整个节点的 sha256，所以同节点换名字也能去重。 |
-| `scripts/rank_pool.py` | 起一个临时 mihomo（默认混合端口 17897 / 控制口 17898）实测并排序，生成最终 `smart-profile.yaml`。 |
+| `scripts/redaili/` | 核心包：`pool.py`（抓取/校验/去重）、`mihomo.py`（临时实例与探针）、`ranking.py`（候选选择/评分/出口 IP 去重，纯函数）、`profile.py`（组与规则生成）。入口脚本只做参数与编排。 |
+| `scripts/build_pool.py` | 多源并发抓取（`--workers`）、重试、过滤信息伪节点与不支持协议、解析、去重、统计。指纹 = 除 `name` 外整个节点的 sha256，所以同节点换名字也能去重。 |
+| `scripts/rank_pool.py` | 起一个临时 mihomo（默认混合端口 17897 / 控制口 17898）逐节点并发测延迟，候选选择 = 上次排名靠前 1/3 + 最快一半 + 随机采样，再测 ChatGPT/吞吐/出口质量并排序，生成 `smart-profile.yaml` + `*-report.json`。 |
+| `scripts/apply_profile.py` | 备份旧 `RxSmart.yaml` → 原子替换 → 调 `mihomo_api.mjs` 走命名管道 `PUT /configs?force=true` 重载；`--no-reload` 只落盘。 |
+| `scripts/mihomo_api.mjs` | 最小 mihomo API 客户端（读 Clash Verge `config.yaml` 的命名管道/secret，支持 `MIHOMO_PIPE`）。 |
+| `scripts/refresh.py` | 一条命令刷新：`build_pool.py` → `rank_pool.py` → `apply_profile.py` → `verify.ps1`。 |
 | `scripts/verify.ps1` | 通过 `127.0.0.1:7897` 实测 baidu / github / chatgpt / x，输出 HTTP 码与耗时。 |
+| `tests/` | `unittest` 测试：去重/过滤/评分/候选选择/出口 IP 去重/组结构（`python -m unittest discover -s tests -v`）。 |
 | `sources.example.txt` | 订阅源清单样例（复制成被忽略的 `sources.txt` 再填自己的）。 |
 | `docs/architecture.md` | 路由设计理由、失效模式、实测快照与调参说明。 |
 
@@ -83,7 +91,18 @@
 
 ---
 
-## 四、2026-12-22 这轮做的优化
+## 四、2026-12-25 这轮做的优化
+
+- **结构**：单文件脚本拆成 `scripts/redaili/` 包（`pool` / `mihomo` / `ranking` / `profile`），入口只留参数与编排；纯逻辑可单测（18 个 `unittest` 用例）。
+- **抓取**：多源并发（`--workers`）+ 失败重试一次；过滤「剩余流量/到期时间/官网/公告」类信息伪节点和不在白名单的协议类型；错误信息不带订阅 URL 凭据。
+- **选节点**：延迟预筛从「全组一次」改成逐节点并发（`--delay-workers` 默认 48），全池都测；候选从「延迟最低 80 个」改成「上次排名靠前 1/3 + 最快一半 + 随机采样」，慢但吞吐好的节点不再被漏掉。
+- **评分**：`--speed-repeats` 可测多次取最差；AUTO 名单按出口 IP 去重（`--per-ip` 默认 2），避免一挂挂一片同 IP 节点。
+- **刷新**：`scripts/refresh.py` 一条命令 build → rank → apply → verify；`scripts/apply_profile.py` 备份旧 profile → 原子替换 → 命名管道 `PUT /configs?force=true` 重载。
+- **实测**：新池 4070 节点；排名结果与验证见下节。
+
+---
+
+## 四·补、2026-12-22 这轮做的优化
 
 | 项目 | 原状（2026-12-20 配置） | 优化后 |
 |---|---|---|
@@ -106,7 +125,18 @@
 
 ---
 
-### 本轮应用后的本机实测（2026-12-23 02:42 快照）
+### 本轮应用后的本机实测（2026-12-25 08:18 快照）
+
+- 抓取 5 个公开源（passionsu-su/free-nodes、Au1rxx/free-vpn-subscriptions、anaer/Sub、zhuhaiuk/free-nodes；clashfree 只有占位节点），并发去重后 **4070** 个唯一节点
+- 全池逐节点延迟预筛（48 worker，约 4 分钟）：存活 **163** 个；候选 100 个（最快一半 + 随机采样）→ ChatGPT robots 200 且吞吐 ≥20 KB/s 的 **74** 个
+- 吞吐测 2 次取最差；第一名 TW clean 节点 **1300.3 KB/s**（376 ms），第二 1193.3 KB/s，第三 TH 684.3 KB/s
+- `AUTO` / `AUTO-GPT` 60 个候选（每个出口 IP 最多 2 个），`TEST` 4070；规则 52 条
+- 应用：备份旧 `RxSmart.yaml` → 原子替换 → 命名管道 `PUT /configs?force=true` 返回 204 → 经 `127.0.0.1:7897` 实测：baidu 200/0.25s · github 200/2.20s · chatgpt robots 200/0.39s · x.com 200/0.56s
+- 注意：mihomo 的整组 delay API 对 4070 节点（甚至 50 节点一批）会 504，延迟阶段必须逐节点并发
+
+---
+
+### 上一轮应用后的本机实测（2026-12-23 02:42 快照）
 
 - `AUTO` / `AUTO-GPT`：fallback，43 个候选，`expected-status: 200`、`lazy: false`、`interval: 120`、`timeout: 3000`
 - `PROXY`：`[AUTO, AUTO-GPT, TEST, DIRECT]`
@@ -136,15 +166,16 @@ python -m pip install pyyaml
 # 1) 把公开源或你的订阅写进 sources.txt（每行一个，支持 # 注释；此文件被 git 忽略）
 Copy-Item sources.example.txt sources.txt
 
-# 2) 抓取 + 去重
-python scripts/build_pool.py --sources sources.txt --out generated/pool.yaml
-
-# 3) 实测排名并生成 profile（默认最多探 80 个候选；先用 --dry-run 试一下）
+# 2) 一条命令刷新：抓取 → 去重 → 实测排名 → 应用 → 验证
+python scripts/refresh.py
+# 只要重新建池（不测速、不应用）
+python scripts/build_pool.py --sources sources.txt --proxy http://127.0.0.1:7897 --out generated/pool.yaml
+# 只排名（默认最多探 80 个候选；先用 --dry-run 试一下）
 python scripts/rank_pool.py --pool generated/pool.yaml --out generated/smart-profile.yaml --dry-run
-python scripts/rank_pool.py --pool generated/pool.yaml --out generated/smart-profile.yaml --max-probes 80
+python scripts/rank_pool.py --pool generated/pool.yaml --out generated/smart-profile.yaml --max-probes 100 --per-ip 2 --speed-repeats 2
 ```
 
-`rank_pool.py` 的流程：起临时 mihomo → 全组延迟预筛 → ChatGPT robots 必须 200 → 1MB 下载测速（speed.cloudflare.com，失败换 cachefly）→ 出口 IP 质量 → 排序 → 写 `generated/smart-profile.yaml` + `*-report.json`。**它不会动正在运行的 Clash Verge**（独立端口 17897/17898 + 临时目录）。
+`rank_pool.py` 的流程：起临时 mihomo → 逐节点并发延迟预筛（全池）→ 候选选择（上次排名靠前 1/3 + 最快一半 + 固定种子随机采样）→ ChatGPT robots 必须 200 → 1MB 下载测速（speed.cloudflare.com，失败换 cachefly；`--speed-repeats` 取最差样本）→ 出口 IP 质量 → 排序 → 按出口 IP 去重（`--per-ip`，默认 2）取 AUTO 名单 → 写 `generated/smart-profile.yaml` + `*-report.json`。**它不会动正在运行的 Clash Verge**（独立端口 17897/17898 + 临时目录）。
 
 ### B. 导入 Clash Verge Rev
 
@@ -177,7 +208,7 @@ curl.exe -sS -m 20 -o NUL -w "%{http_code} %{time_total}`n" -x http://127.0.0.1:
 | 想干什么 | 去哪 |
 |---|---|
 | 看/切节点、看组状态 | Clash Verge 左栏「代理」；`AUTO` 自动，`PROXY` 可手动切 `AUTO-GPT` / `TEST` / `DIRECT` |
-| 更新订阅节点 | 重跑 `build_pool.py` → `rank_pool.py`，再在 Clash Verge 里切换/重载生成的 profile |
+| 更新订阅节点 | `python scripts/refresh.py`（或分开跑 `build_pool.py` → `rank_pool.py` → `apply_profile.py` → `verify.ps1`） |
 | 改分流规则 | 改 `config/Script.js` 的规则数组（或直接改 profile 的 `rules`）；重启 Clash Verge 后生效 |
 | 系统代理 / TUN / 开机自启 | Clash Verge 左栏「设置」 |
 | 看运行合并配置 | `%APPDATA%\io.github.clash-verge-rev.clash-verge-rev\clash-verge.yaml`（自动生成，勿手改） |

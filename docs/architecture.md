@@ -4,19 +4,22 @@
 
 ```
 订阅层   sources.txt 里的 Clash YAML 源（多源，无信任）
-   ↓    build_pool.py：解析、指纹去重（除 name 外 sha256）、同名加后缀
-池层     generated/pool.yaml：4278 量级候选节点（含凭据，本地私有）
-   ↓    rank_pool.py：临时 mihomo 实例 + 探针
+   ↓    build_pool.py（redaili/pool.py）：并发抓取、重试、过滤信息伪节点/不支持协议、指纹去重（除 name 外 sha256）、同名加后缀
+池层     generated/pool.yaml：4070 量级候选节点（含凭据，本地私有）
+   ↓    rank_pool.py（redaili/mihomo.py + ranking.py）：临时 mihomo 实例 + 探针
 排名层   分数 = 吞吐 KB/s × 出口质量权重
          clean（非 proxy 非 hosting）= 1.0
          hosting = 0.75
          proxy = 0.55
-配置层   generated/smart-profile.yaml：节点 + 4 组 + 52 条规则
-   ↓
+         候选选择：上次排名前 1/3 + 延迟最快一半 + 固定种子随机采样
+         AUTO 名单：按分数降序，每个出口 IP 最多 --per-ip（默认 2）个
+配置层   generated/smart-profile.yaml（redaili/profile.py）：节点 + 4 组 + 52 条规则
+   ↓    apply_profile.py：备份旧 profile → 原子替换 → 命名管道 PUT /configs?force=true 重载
 控制层   Clash Verge Rev：profile 切换、系统代理、开机自启、UI
 内核层   verge-mihomo：mixed 127.0.0.1:7897、规则、fallback 健康检查
    ↓
 应用层   浏览器/桌面应用（WinINET 系统代理）；CLI 需显式 --proxy / HTTP_PROXY
+刷新层   scripts/refresh.py：build_pool → rank_pool → apply_profile → verify.ps1 一条命令
 ```
 
 ## 2. 为什么是 fallback 而不是 url-test
@@ -46,7 +49,7 @@ mihomo 的 `fallback` 语义（官方文档）：当前节点超时，才按 `pr
 | `mixed-port` | `7897` | 本机 Clash Verge 默认，见 `verge.yaml` 的 `verge_mixed_port` |
 | `allow-lan` | `false` | 只接受本机流量 |
 
-`rank_pool.py` 的默认探针参数：`--latency-ms 2500`、`--max-probes 80`、`--min-kbps 20`、`--auto-count 43`。订阅池有几千节点时，group delay 先测全量（mihomo 内部并发），只把延迟最低的 80 个拿去做 ChatGPT + 吞吐 + IP 质量探针，避免几小时。
+`rank_pool.py` 的默认探针参数：`--latency-ms 2500`、`--delay-workers 48`、`--max-probes 80`、`--min-kbps 20`、`--auto-count 43`、`--per-ip 2`、`--speed-repeats 1`、`--seed 42`。延迟阶段对全池每个节点并发调用 mihomo 单节点 delay API（不依赖 group delay，后者对大批量组会 504）；候选选择 = 上次 report 里排名靠前的 1/3（增量复测）+ 延迟最快的一半 + 固定种子随机采样补满 `--max-probes`；`--speed-repeats N` 对每个节点测 N 次取最差样本；AUTO 名单按出口 IP 去重（每 IP 最多 `--per-ip` 个，不足按分数补）。
 
 ## 4. 规则顺序
 
@@ -64,14 +67,16 @@ mihomo 的 `fallback` 语义（官方文档）：当前节点超时，才按 `pr
 
 ## 5. 测速实例与生产隔离
 
-`rank_pool.py` 在 `tempfile.mkdtemp()` 里写最小配置（只有 `proxies` + 一个 `TEST` select 组 + `MATCH,TEST`），用 `--port 17897`（mixed）和 `--ctrl-port 17898`（controller）启动 mihomo；**不读取、不修改** Clash Verge 的配置，也不调用它的 API。结束后 terminate 并删除临时目录（`--keep-temp` 保留以便排查）。
+`rank_pool.py` 在 `tempfile.mkdtemp()` 里写最小配置（只有 `proxies` + 一个 `TEST` select 组 + `MATCH,TEST`），用 `--port 17897`（mixed）和 `--ctrl-port 17898`（controller）启动 mihomo；**不读取、不修改** Clash Verge 的配置，也不调用它的 API。mihomo 的 stdout/stderr 写到临时目录的 `mihomo.log`（不读 PIPE，避免子进程写满阻塞）。结束后 terminate 并删除临时目录（`--keep-temp` 保留以便排查）。
 
 注意：临时 mihomo 直连节点服务器（和 Clash Verge 一样），本地网络可达即可；如果节点需要域名解析，使用系统 DNS。
 
 ## 6. 已知局限
 
 - 免费池约 1% 可用、吞吐上限约 230 KB/s（2026-12-20 快照）；视频/大文件仍会卡，路由优化不能变出带宽。
-- 分数是单次 1MB 探针的快照；订阅源节点每天在变，必须定期重跑（建议每周或节点大面积失效时）。
+- 分数是 1MB 探针的快照（`--speed-repeats` 取最差可降低偶发高峰）；订阅源节点每天在变，必须定期重跑（建议每周或节点大面积失效时）。
+- mihomo 的整组 delay API 对几千节点（甚至 50 节点一批）会 504，所以延迟阶段只能逐节点并发；全池 4070 节点 48 worker 约 4-5 分钟。
+- AUTO 名单有出口 IP 上限（默认每 IP 2 个），去重后不足 `--auto-count` 时按分数回填；想看全部可用节点看 `generated/smart-profile-report.json`。
 - `AUTO-GPT` 健康检查用 robots.txt 只能说明可访问 OpenAI；不能证明账号不被风控。
 - `lazy: false` + 120s 会对 43 个候选做健康检查，免费节点环境里这是有意用流量换及时切换；如想省，把 interval 调到 300 并自行承担切换延迟。
 - 可选 DNS 配置在系统代理模式下只影响 mihomo 自身解析；TUN 模式才会接管应用的 DNS。
@@ -79,8 +84,9 @@ mihomo 的 `fallback` 语义（官方文档）：当前节点超时，才按 `pr
 
 ## 7. 验证清单（每次改动后）
 
-1. `mihomo -t -f config/smart-profile.template.yaml` 语法通过。
-2. 导入生成 profile 后看 `clash-verge.yaml`：`AUTO`/`AUTO-GPT` 为 fallback、`expected-status: "200"`、`lazy: false`；规则第一条是 `IP-CIDR,127.0.0.0/8,...`。
-3. `powershell -File scripts/verify.ps1` 四个站点 2xx/3xx。
-4. 看 `clash-verge.yaml` 顶层有 `tcp-concurrent: true`。
-5. 出问题时回滚 `profiles/Script.js.bak-*` 并重启 Clash Verge。
+1. `python -m unittest discover -s tests -v` 全绿。
+2. `mihomo -t -f config/smart-profile.template.yaml` 语法通过。
+3. 导入生成 profile 后看 `clash-verge.yaml`：`AUTO`/`AUTO-GPT` 为 fallback、`expected-status: "200"`、`lazy: false`；规则第一条是 `IP-CIDR,127.0.0.0/8,...`。
+4. `powershell -File scripts/verify.ps1` 四个站点 2xx/3xx。
+5. 看 `clash-verge.yaml` 顶层有 `tcp-concurrent: true`。
+6. 出问题时回滚 `profiles/RxSmart.yaml.bak-*` / `profiles/Script.js.bak-*` 并重启 Clash Verge。
