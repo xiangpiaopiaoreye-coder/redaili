@@ -130,27 +130,29 @@ def batch_ip_quality(ips: list[str], port: int, curl: str | None = None) -> dict
     """ip-api.com batch (free tier, plain HTTP). Try direct first, then via exit."""
     if not ips:
         return {}
-    body = json.dumps([{"query": ip} for ip in ips]).encode("utf-8")
     url = "http://ip-api.com/batch?fields=status,query,countryCode,proxy,hosting"
     result: dict[str, dict] = {}
     curl = curl or find_curl()
-    for proxy in (None, f"http://127.0.0.1:{port}"):
-        try:
-            args = [curl, "-sS", "--max-time", "25", "-X", "POST", url,
-                    "-H", "Content-Type: application/json", "-H", "Accept: application/json",
-                    "--data-binary", "@-"]
-            if proxy:
-                args[1:1] = ["--proxy", proxy]
-            r = subprocess.run(args, input=body, capture_output=True, timeout=35)
-            data = json.loads(r.stdout.decode("utf-8", "replace"))
-            if isinstance(data, list):
-                for item in data:
-                    if isinstance(item, dict) and item.get("status") == "success" and item.get("query"):
-                        result[item["query"]] = item
-                if len(result) == len(ips):
-                    break
-        except Exception:  # noqa: BLE001
-            continue
+    for offset in range(0, len(ips), 100):
+        batch = ips[offset:offset + 100]
+        body = json.dumps([{"query": ip} for ip in batch]).encode("utf-8")
+        for proxy in (None, f"http://127.0.0.1:{port}"):
+            try:
+                args = [curl, "-sS", "--max-time", "25", "-X", "POST", url,
+                        "-H", "Content-Type: application/json", "-H", "Accept: application/json",
+                        "--data-binary", "@-"]
+                if proxy:
+                    args[1:1] = ["--proxy", proxy]
+                r = subprocess.run(args, input=body, capture_output=True, timeout=35)
+                data = json.loads(r.stdout.decode("utf-8", "replace"))
+                if isinstance(data, list):
+                    for item in data:
+                        if isinstance(item, dict) and item.get("status") == "success" and item.get("query"):
+                            result[item["query"]] = item
+                    if all(ip in result for ip in batch):
+                        break
+            except Exception:  # noqa: BLE001
+                continue
     return result
 
 
